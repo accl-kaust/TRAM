@@ -171,12 +171,10 @@ TramDesign::TramDesign(
     const std::string& adgFilename,
     const std::string& operationsFilename
 ) :
-    _adgSource(readJson(adgFilename, "ADG")),
-    _operationsSource(readJson(operationsFilename, "operations"))
+    _adgSource(readJson(adgFilename, "ADG"))
 {
-    std::string operationPath = operationsFilename;
-    Operations::Instance(operationPath);
-    _adgIr.reset(new ADGIR(adgFilename));
+    Operations::Instance(operationsFilename);
+    _adgIr.reset(new ADGIR(_adgSource));
     _adg = _adgIr->getADG();
     composeFabric();
 }
@@ -204,7 +202,6 @@ std::string TramDesign::structuralFingerprint(const json& document) {
 
 void TramDesign::addGpe(
     const json& instance,
-    const json& module,
     json& types,
     json& instances,
     std::map<std::string, std::set<std::string>>& nets
@@ -503,7 +500,6 @@ void TramDesign::addGpe(
 
 void TramDesign::addSwitch(
     const json& instance,
-    const json& module,
     json& types,
     json& instances
 ) {
@@ -513,7 +509,12 @@ void TramDesign::addSwitch(
     std::string lowerType = nodeType;
     std::transform(lowerType.begin(), lowerType.end(), lowerType.begin(), ::tolower);
     const std::string instanceId = "adg." + lowerType + "." + std::to_string(nodeId);
-    const std::string typeId = "tram." + lowerType + ".n" + std::to_string(nodeId);
+    const int moduleId = instance.at("module_id").get<int>();
+    const bool trackRegistered =
+        nodeType == "GIB" && instance.value("track_reged", false);
+    const std::string typeId =
+        "tram." + lowerType + ".m" + std::to_string(moduleId) +
+        (nodeType == "GIB" ? (trackRegistered ? ".registered" : ".unregistered") : "");
     json resources = json::array();
     for (int input = 0; input < node->numInputs(); ++input) {
         resources.push_back(pinResource("in" + std::to_string(input), node->bitWidth()));
@@ -584,15 +585,17 @@ void TramDesign::addSwitch(
             runtimeInstance.templates[templateId] = runtime;
         }
     }
-    types[typeId] = {
-        {"resources", resources},
-        {"templates", templates},
-        {"attrs", {
-            {"adg_module_id", instance.at("module_id")},
-            {"native_component", nodeType},
-            {"track_registered", nodeType == "GIB" && instance.value("track_reged", false)}
-        }}
-    };
+    if (types.find(typeId) == types.end()) {
+        types[typeId] = {
+            {"resources", resources},
+            {"templates", templates},
+            {"attrs", {
+                {"adg_module_id", moduleId},
+                {"native_component", nodeType},
+                {"track_registered", trackRegistered}
+            }}
+        };
+    }
     instances.push_back({
         {"id", instanceId},
         {"type", typeId},
@@ -648,9 +651,9 @@ void TramDesign::composeFabric() {
     requireArray(_adgSource.at("sub_modules"), "ADG sub_modules");
     requireArray(_adgSource.at("instances"), "ADG instances");
     requireObject(_adgSource.at("connections"), "ADG connections");
-    std::map<int, json> modules;
+    std::set<int> moduleIds;
     for (const auto& module : _adgSource.at("sub_modules")) {
-        modules[module.at("id").get<int>()] = module;
+        moduleIds.insert(module.at("id").get<int>());
     }
 
     json types = json::object();
@@ -710,14 +713,13 @@ void TramDesign::composeFabric() {
             continue;
         }
         const int moduleId = instance.at("module_id").get<int>();
-        auto module = modules.find(moduleId);
-        if (module == modules.end()) {
+        if (moduleIds.count(moduleId) == 0) {
             throw FabricError("ADG instance references unknown module " + std::to_string(moduleId));
         }
         if (type == "GPE") {
-            addGpe(instance, module->second, types, instances, nets);
+            addGpe(instance, types, instances, nets);
         } else if (type == "GIB" || type == "IB" || type == "OB") {
-            addSwitch(instance, module->second, types, instances);
+            addSwitch(instance, types, instances);
         } else {
             throw FabricError("unsupported top-level ADG node type " + type);
         }
@@ -931,7 +933,7 @@ std::vector<CfgDataPacket> TramDesign::lowerMapping(const json& mapping) const {
         const std::string where = "decisions[" + std::to_string(index) + "]";
         requireObject(decision, where);
         const std::set<std::string> decisionKeys = keys(decision);
-        const std::set<std::string> baseKeys = {"instance", "template", "time"};
+        const std::set<std::string> baseKeys = {"node", "instance", "template", "time"};
         std::set<std::string> bindKeys = baseKeys;
         bindKeys.insert("binds");
         if (decisionKeys != baseKeys && decisionKeys != bindKeys) {
@@ -940,6 +942,7 @@ std::vector<CfgDataPacket> TramDesign::lowerMapping(const json& mapping) const {
         if (!seen.insert(decision.dump()).second) {
             throw FabricError(where + " duplicates a committed decision");
         }
+        requireString(decision.at("node"), where + ".node");
         const std::string instanceId = requireString(decision.at("instance"), where + ".instance");
         const std::string templateId = requireString(decision.at("template"), where + ".template");
         const int time = requireInteger(decision.at("time"), where + ".time", 0);
@@ -952,19 +955,23 @@ std::vector<CfgDataPacket> TramDesign::lowerMapping(const json& mapping) const {
             throw FabricError("instance " + instanceId + " has no template " + templateId);
         }
         const TemplateRuntime& runtime = templateEntry->second;
-        json binds = decision.value("binds", json::object());
-        requireObject(binds, where + ".binds");
         std::map<std::string, std::string> parsedBinds;
-        for (auto bind = binds.begin(); bind != binds.end(); ++bind) {
-            if (runtime.immediateBinds.count(bind.key()) == 0) {
-                throw FabricError(instanceId + "." + templateId + " does not declare bind " + bind.key());
+        auto rawBinds = decision.find("binds");
+        if (rawBinds != decision.end()) {
+            requireObject(*rawBinds, where + ".binds");
+            for (auto bind = rawBinds->begin(); bind != rawBinds->end(); ++bind) {
+                if (runtime.immediateBinds.count(bind.key()) == 0) {
+                    throw FabricError(
+                        instanceId + "." + templateId + " does not declare bind " + bind.key()
+                    );
+                }
+                if (!bind.value().is_string()) {
+                    throw FabricError(where + ".binds." + bind.key() + " must be a decimal string");
+                }
+                const std::string value = bind.value().get<std::string>();
+                decimalCfgData(value, _adg->bitWidth(), where + ".binds." + bind.key());
+                parsedBinds[bind.key()] = value;
             }
-            if (!bind.value().is_string()) {
-                throw FabricError(where + ".binds." + bind.key() + " must be a decimal string");
-            }
-            const std::string value = bind.value().get<std::string>();
-            decimalCfgData(value, _adg->bitWidth(), where + ".binds." + bind.key());
-            parsedBinds[bind.key()] = value;
         }
 
         if (runtime.kind == AluTemplate) {

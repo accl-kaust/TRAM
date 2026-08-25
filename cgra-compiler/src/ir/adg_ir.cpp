@@ -14,6 +14,11 @@ ADGIR::ADGIR(std::string filename)
     _adg = parseADG(adgJson);
 }
 
+ADGIR::ADGIR(json& adgJson)
+{
+    _adg = parseADG(adgJson);
+}
+
 ADGIR::~ADGIR()
 {
     if(_adg){

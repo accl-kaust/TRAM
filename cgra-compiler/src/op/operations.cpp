@@ -4,7 +4,7 @@
 
 std::map<std::string, OpInfo> Operations::_OpInfoMap;
 
-Operations::Operations(std::string& filename)
+Operations::Operations(const std::string& filename)
 {
     std::ifstream ifs(filename);
     if(!ifs){

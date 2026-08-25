@@ -30,7 +30,7 @@ int main(int argc, char* argv[]) {
         }
         if (command == "lower" && argc == 6) {
             TramDesign design(argv[2], argv[3]);
-            design.writeConfiguration(argv[4], argv[5]);
+            design.writeConfiguration(std::string(argv[4]), std::string(argv[5]));
             return EXIT_SUCCESS;
         }
         usage(argv[0]);

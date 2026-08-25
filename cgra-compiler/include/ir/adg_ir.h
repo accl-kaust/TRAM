@@ -40,6 +40,7 @@ private:
     void postProcess(ADG* adg);
 public:
     ADGIR(std::string filename);
+    ADGIR(json& adgJson);
     ~ADGIR();
     ADG* getADG(){ return _adg; }
 };

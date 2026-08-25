@@ -64,9 +64,10 @@ the native configuration packet packer:
 ```
 
 The bridge accepts only the exact mapping schema, fingerprint, context
-capacity, declared template IDs, and decimal-string literal binds. Packed
-configuration addresses, bit slices, controllers, and loading remain native
-TRAM concerns and are not exposed in the fabric document.
+capacity, required stable DFG `node` owner, declared template IDs, and
+decimal-string literal binds. Configuration addresses, bit slices, packed data,
+controllers, and loading remain native TRAM concerns and are not exposed in the
+fabric document.
 
 
 

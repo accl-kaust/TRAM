@@ -73,6 +73,7 @@ void testFabricConformance(const TramDesign& design) {
     check(fabric.at("meta").at("fingerprint") == design.fingerprint(), "fingerprint stamp");
     check(fabric.at("meta").at("context_count") == 1, "native context capacity");
     check(fabric.at("instances").size() == 337, "complete ADG-backed instance coverage");
+    check(fabric.at("types").size() == 21, "structurally identical ADG modules share types");
     check(fabric.at("nets").size() == 1072, "complete external and GPE-internal net coverage");
     std::size_t ioPads = 0;
     for (const auto& instance : fabric.at("instances")) {
@@ -136,9 +137,9 @@ void testFabricConformance(const TramDesign& design) {
 
 void testFirMappingLowering(const TramDesign& design) {
     json decisions = json::array({
-        {{"instance", "adg.gpe.28.alu"}, {"template", "MUL"}, {"time", 2}},
-        {{"instance", "adg.gpe.28.operand0"}, {"template", "in0.delay2"}, {"time", 0}},
-        {{"instance", "adg.gpe.28.operand1"}, {"template", "in1.delay1"}, {"time", 1}}
+        {{"node", "mul"}, {"instance", "adg.gpe.28.alu"}, {"template", "MUL"}, {"time", 2}},
+        {{"node", "x"}, {"instance", "adg.gpe.28.operand0"}, {"template", "in0.delay2"}, {"time", 0}},
+        {{"node", "coef"}, {"instance", "adg.gpe.28.operand1"}, {"template", "in1.delay1"}, {"time", 1}}
     });
     const auto packets = design.lowerMapping(mappingPackage(design, decisions));
     const CfgDataPacket& packet = packetAt(packets, 0x071);
@@ -149,12 +150,13 @@ void testFirMappingLowering(const TramDesign& design) {
 void testArfFeedbackAndConstantLowering(const TramDesign& design) {
     json decisions = json::array({
         {
+            {"node", "add"},
             {"instance", "adg.gpe.28.alu"},
             {"template", "ADD.imm1"},
             {"time", 4},
             {"binds", {{"const_operand1", "-3"}}}
         },
-        {{"instance", "adg.gpe.28.operand0"}, {"template", "feedback.delay2"}, {"time", 2}}
+        {{"node", "state"}, {"instance", "adg.gpe.28.operand0"}, {"template", "feedback.delay2"}, {"time", 2}}
     });
     const auto packets = design.lowerMapping(mappingPackage(design, decisions));
     check(packetAt(packets, 0x070).data.at(0) == 0xfffffffd, "ARF signed constant encoding");
@@ -163,14 +165,14 @@ void testArfFeedbackAndConstantLowering(const TramDesign& design) {
 
 void testSwitchRouteLoweringAndConflict(const TramDesign& design) {
     json route = json::array({
-        {{"instance", "adg.gib.19"}, {"template", "in3.out4"}, {"time", 0}}
+        {{"node", "value"}, {"instance", "adg.gib.19"}, {"template", "in2.out3"}, {"time", 0}}
     });
     const auto packets = design.lowerMapping(mappingPackage(design, route));
-    check(packetAt(packets, 0x04c).data.at(0) == 1, "GIB native mux encoding");
+    check(packetAt(packets, 0x04c).data.at(0) == 0x00003000, "GIB native mux encoding");
 
     json conflict = json::array({
-        {{"instance", "adg.gib.19"}, {"template", "in3.out4"}, {"time", 0}},
-        {{"instance", "adg.gib.19"}, {"template", "in0.out4"}, {"time", 0}}
+        {{"node", "left"}, {"instance", "adg.gib.19"}, {"template", "in2.out3"}, {"time", 0}},
+        {{"node", "right"}, {"instance", "adg.gib.19"}, {"template", "in4.out3"}, {"time", 0}}
     });
     expectFabricError(
         [&] { design.lowerMapping(mappingPackage(design, conflict)); },
@@ -180,10 +182,10 @@ void testSwitchRouteLoweringAndConflict(const TramDesign& design) {
 
 void testConfigurationConflicts(const TramDesign& design) {
     json conflictingDelay = json::array({
-        {{"instance", "adg.gpe.28.alu"}, {"template", "ADD"}, {"time", 2}},
-        {{"instance", "adg.gpe.28.operand0"}, {"template", "in0.delay2"}, {"time", 0}},
-        {{"instance", "adg.gpe.28.operand0"}, {"template", "feedback.delay1"}, {"time", 1}},
-        {{"instance", "adg.gpe.28.operand1"}, {"template", "in0.delay0"}, {"time", 2}}
+        {{"node", "add"}, {"instance", "adg.gpe.28.alu"}, {"template", "ADD"}, {"time", 2}},
+        {{"node", "x"}, {"instance", "adg.gpe.28.operand0"}, {"template", "in0.delay2"}, {"time", 0}},
+        {{"node", "state"}, {"instance", "adg.gpe.28.operand0"}, {"template", "feedback.delay1"}, {"time", 1}},
+        {{"node", "y"}, {"instance", "adg.gpe.28.operand1"}, {"template", "in0.delay0"}, {"time", 2}}
     });
     expectFabricError(
         [&] { design.lowerMapping(mappingPackage(design, conflictingDelay)); },
@@ -191,8 +193,8 @@ void testConfigurationConflicts(const TramDesign& design) {
     );
 
     json missingOperand = json::array({
-        {{"instance", "adg.gpe.28.alu"}, {"template", "MUL"}, {"time", 1}},
-        {{"instance", "adg.gpe.28.operand0"}, {"template", "in0.delay1"}, {"time", 0}}
+        {{"node", "mul"}, {"instance", "adg.gpe.28.alu"}, {"template", "MUL"}, {"time", 1}},
+        {{"node", "x"}, {"instance", "adg.gpe.28.operand0"}, {"template", "in0.delay1"}, {"time", 0}}
     });
     expectFabricError(
         [&] { design.lowerMapping(mappingPackage(design, missingOperand)); },
@@ -212,6 +214,14 @@ void testMalformedMappingAndFingerprint(const TramDesign& design) {
     package = mappingPackage(design, json::array({{
         {"instance", "adg.gpe.28.alu"},
         {"template", "ADD"},
+        {"time", 0}
+    }}));
+    expectFabricError([&] { design.lowerMapping(package); }, "unsupported or missing fields");
+
+    package = mappingPackage(design, json::array({{
+        {"node", "add"},
+        {"instance", "adg.gpe.28.alu"},
+        {"template", "ADD.imm0"},
         {"time", 0},
         {"binds", {{"const_operand0", 3}}}
     }}));
@@ -220,7 +230,7 @@ void testMalformedMappingAndFingerprint(const TramDesign& design) {
 
 void testUnsupportedOperation(const TramDesign& design) {
     json decisions = json::array({
-        {{"instance", "adg.gpe.28.alu"}, {"template", "DIV"}, {"time", 0}}
+        {{"node", "div"}, {"instance", "adg.gpe.28.alu"}, {"template", "DIV"}, {"time", 0}}
     });
     expectFabricError(
         [&] { design.lowerMapping(mappingPackage(design, decisions)); },

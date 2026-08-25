@@ -84,7 +84,6 @@ private:
     };
 
     nlohmann::json _adgSource;
-    nlohmann::json _operationsSource;
     std::unique_ptr<ADGIR> _adgIr;
     ADG* _adg = nullptr;
     nlohmann::json _fabric;
@@ -95,14 +94,12 @@ private:
     void composeFabric();
     void addGpe(
         const nlohmann::json& instance,
-        const nlohmann::json& module,
         nlohmann::json& types,
         nlohmann::json& instances,
         std::map<std::string, std::set<std::string>>& nets
     );
     void addSwitch(
         const nlohmann::json& instance,
-        const nlohmann::json& module,
         nlohmann::json& types,
         nlohmann::json& instances
     );

@@ -28,11 +28,11 @@ private:
     // Map for operation info
     static std::map<std::string, OpInfo> _OpInfoMap;
     // initialize _OpInfoMap
-    Operations(std::string& filename);
+    Operations(const std::string& filename);
     ~Operations();
 public:
     // public singleton intstance api
-    static Operations& Instance(std::string filename){
+    static Operations& Instance(const std::string& filename){
         static Operations instance(filename);
         return instance;
     }
