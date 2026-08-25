@@ -126,10 +126,19 @@ void Configuration::getNodeCfgData(ADGNode* node, std::vector<CfgDataPacket>& cf
     }else if(node->type() == "IB" && node->numInputs() > 1){ // only if input number > 1, there is config data
         cfgMap = getGibIobCfgData(node);
     }
+    packNodeCfgData(_mapping->getADG(), node, cfgMap, cfg);
+}
+
+
+void Configuration::packNodeCfgData(
+    ADG* adg,
+    ADGNode* node,
+    const std::map<int, CfgData>& cfgMap,
+    std::vector<CfgDataPacket>& cfg
+){
     if(cfgMap.empty()){
         return;
     }
-    ADG* adg = _mapping->getADG();
     int cfgDataWidth = adg->cfgDataWidth();
     int totalLen = cfgMap.rbegin()->first + cfgMap.rbegin()->second.len;
     int num = (totalLen+31)/32;
@@ -144,8 +153,8 @@ void Configuration::getNodeCfgData(ADGNode* node, std::vector<CfgDataPacket>& cf
         int addrNum = (len + (lsb%cfgDataWidth) + cfgDataWidth - 1)/cfgDataWidth;
         for(int i = 0; i < addrNum; i++){
             addrs.emplace(targetAddr+i);
-        } 
-        // cache data from 0 to MSB   
+        }
+        // cache data from 0 to MSB
         int targetIdx = lsb/32;
         int offset = lsb%32;
         uint64_t tmpData = data[0];
@@ -155,9 +164,9 @@ void Configuration::getNodeCfgData(ADGNode* node, std::vector<CfgDataPacket>& cf
             if(len <= 32 - offset){
                 len = 0;
                 cfgDataVec[targetIdx] |= (tmpData << offset);
-            }else{                          
-                dataLenLeft -= 32 - offset; 
-                cfgDataVec[targetIdx] |= (tmpData << offset);                
+            }else{
+                dataLenLeft -= 32 - offset;
+                cfgDataVec[targetIdx] |= (tmpData << offset);
                 targetIdx++;
                 dataIdx++;
                 tmpData >>= 32 - offset;
@@ -173,10 +182,9 @@ void Configuration::getNodeCfgData(ADGNode* node, std::vector<CfgDataPacket>& cf
     // construct CfgDataPacket
     int cfgBlkOffset = adg->cfgBlkOffset();
     int cfgBlkIdx = node->cfgBlkIdx();
-    // int x = node->x();
     uint32_t highAddr = uint32_t(cfgBlkIdx << cfgBlkOffset);
     int n;
-    int mask;
+    int mask = 0;
     if(cfgDataWidth >= 32){
         assert(cfgDataWidth%32 == 0);
         n = cfgDataWidth/32;
@@ -216,7 +224,15 @@ void Configuration::getCfgData(std::vector<CfgDataPacket>& cfg){
 void Configuration::dumpCfgData(std::ostream& os){
     std::vector<CfgDataPacket> cfg;
     getCfgData(cfg);
-    ADG* adg = _mapping->getADG();
+    dumpCfgData(_mapping->getADG(), cfg, os);
+}
+
+
+void Configuration::dumpCfgData(
+    ADG* adg,
+    const std::vector<CfgDataPacket>& cfg,
+    std::ostream& os
+){
     int cfgAddrWidth = adg->cfgAddrWidth();
     int cfgDataWidth = adg->cfgDataWidth();
     int addrWidthHex = (cfgAddrWidth+3)/4;
