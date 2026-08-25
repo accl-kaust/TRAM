@@ -1,9 +1,12 @@
+#include <cstdio>
 #include <cstdlib>
 #include <functional>
+#include <fstream>
 #include <iostream>
 #include <stdexcept>
 #include <string>
 #include <vector>
+#include <unistd.h>
 
 #include "fabric/tram_design.h"
 
@@ -16,6 +19,33 @@ void check(bool condition, const std::string& message) {
         throw std::runtime_error(message);
     }
 }
+
+json readJsonFile(const std::string& path) {
+    std::ifstream input(path);
+    if (!input) {
+        throw std::runtime_error("cannot read test JSON " + path);
+    }
+    json document;
+    input >> document;
+    return document;
+}
+
+struct TempJson {
+    std::string path;
+
+    TempJson(const std::string& name, const json& document) {
+        path = "/tmp/tram-" + name + "-" + std::to_string(getpid()) + ".json";
+        std::ofstream output(path);
+        if (!output) {
+            throw std::runtime_error("cannot write test JSON " + path);
+        }
+        output << document;
+    }
+
+    ~TempJson() {
+        std::remove(path.c_str());
+    }
+};
 
 const json& instanceById(const json& fabric, const std::string& id) {
     for (const auto& instance : fabric.at("instances")) {
@@ -200,6 +230,16 @@ void testConfigurationConflicts(const TramDesign& design) {
         [&] { design.lowerMapping(mappingPackage(design, missingOperand)); },
         "operand 1 is not configured"
     );
+
+    json missingBind = json::array({
+        {{"node", "add"}, {"instance", "adg.gpe.28.alu"}, {"template", "ADD.imm1"}, {"time", 0}},
+        {{"node", "x"}, {"instance", "adg.gpe.28.operand0"}, {"template", "in0.delay0"}, {"time", 0}},
+        {{"node", "y"}, {"instance", "adg.gpe.28.operand1"}, {"template", "in0.delay0"}, {"time", 0}}
+    });
+    expectFabricError(
+        [&] { design.lowerMapping(mappingPackage(design, missingBind)); },
+        "requires binds"
+    );
 }
 
 void testMalformedMappingAndFingerprint(const TramDesign& design) {
@@ -238,6 +278,65 @@ void testUnsupportedOperation(const TramDesign& design) {
     );
 }
 
+void testZeroDelayConfiguration(const std::string& root) {
+    json adg = readJsonFile(root + "/cgra-mg/src/main/resources/cgra_adg.json");
+    adg["max_delay"] = 0;
+    for (auto& module : adg.at("sub_modules")) {
+        if (module.at("type") != "GPE") {
+            continue;
+        }
+        json& attributes = module["attributes"];
+        attributes["max_delay"] = 0;
+        attributes["configuration"].erase("4");
+        attributes["configuration"].erase("5");
+    }
+    TempJson zeroDelay("zero-delay-adg", adg);
+    TramDesign design(
+        zeroDelay.path,
+        root + "/cgra-mg/src/main/resources/operations.json"
+    );
+    json decisions = json::array({
+        {{"node", "add"}, {"instance", "adg.gpe.28.alu"}, {"template", "ADD"}, {"time", 0}},
+        {{"node", "x"}, {"instance", "adg.gpe.28.operand0"}, {"template", "in0.delay0"}, {"time", 0}},
+        {{"node", "y"}, {"instance", "adg.gpe.28.operand1"}, {"template", "in0.delay0"}, {"time", 0}}
+    });
+    check(!design.lowerMapping(mappingPackage(design, decisions)).empty(), "zero-delay lowering");
+
+    json immediate = json::array({
+        {
+            {"node", "add"},
+            {"instance", "adg.gpe.28.alu"},
+            {"template", "ADD.imm1"},
+            {"time", 0},
+            {"binds", {{"const_operand1", "4"}}}
+        },
+        {{"node", "x"}, {"instance", "adg.gpe.28.operand0"}, {"template", "in0.delay0"}, {"time", 0}}
+    });
+    check(
+        !design.lowerMapping(mappingPackage(design, immediate)).empty(),
+        "zero-delay immediate lowering"
+    );
+}
+
+void testOperationsDocumentMismatch(const std::string& root) {
+    json operations = readJsonFile(root + "/cgra-mg/src/main/resources/operations.json");
+    operations.at("Operations").at(0)["OPC"] = 127;
+    TempJson mismatch("operations-mismatch", operations);
+    try {
+        TramDesign design(
+            root + "/cgra-mg/src/main/resources/cgra_adg.json",
+            mismatch.path
+        );
+    } catch (const std::runtime_error& error) {
+        check(
+            std::string(error.what()).find("different operations document") != std::string::npos,
+            "unexpected operations mismatch error"
+        );
+        return;
+    }
+    throw std::runtime_error("distinct operations document was silently reused");
+}
+
 } // namespace
 
 int main() {
@@ -254,6 +353,8 @@ int main() {
         testConfigurationConflicts(design);
         testMalformedMappingAndFingerprint(design);
         testUnsupportedOperation(design);
+        testZeroDelayConfiguration(root);
+        testOperationsDocumentMismatch(root);
         std::cout << "tram_design_test: passed\n";
         return EXIT_SUCCESS;
     } catch (const std::exception& error) {

@@ -4,6 +4,7 @@
 #include <iostream>
 #include <fstream>
 #include <map>
+#include <stdexcept>
 #include "nlohmann/json.hpp"
 using json = nlohmann::json; 
 
@@ -28,12 +29,31 @@ private:
     // Map for operation info
     static std::map<std::string, OpInfo> _OpInfoMap;
     // initialize _OpInfoMap
-    Operations(const std::string& filename);
+    Operations(const json& document);
     ~Operations();
 public:
     // public singleton intstance api
     static Operations& Instance(const std::string& filename){
-        static Operations instance(filename);
+        std::ifstream input(filename);
+        if(!input){
+            throw std::runtime_error("cannot open operations file: " + filename);
+        }
+        json document;
+        try {
+            input >> document;
+        } catch(const std::exception& error) {
+            throw std::runtime_error(
+                "cannot parse operations file " + filename + ": " + error.what()
+            );
+        }
+        const std::string requestedIdentity = document.dump();
+        static Operations instance(document);
+        static const std::string sourceIdentity = requestedIdentity;
+        if(requestedIdentity != sourceIdentity){
+            throw std::runtime_error(
+                "cannot reuse Operations with a different operations document"
+            );
+        }
         return instance;
     }
     static void print();

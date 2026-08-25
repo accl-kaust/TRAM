@@ -973,6 +973,11 @@ std::vector<CfgDataPacket> TramDesign::lowerMapping(const json& mapping) const {
                 parsedBinds[bind.key()] = value;
             }
         }
+        if (parsedBinds.size() != runtime.immediateBinds.size()) {
+            throw FabricError(
+                instanceId + "." + templateId + " requires binds for every declared immediate"
+            );
+        }
 
         if (runtime.kind == AluTemplate) {
             if (operations.count(runtime.nodeId)) {
@@ -1004,14 +1009,18 @@ std::vector<CfgDataPacket> TramDesign::lowerMapping(const json& mapping) const {
                     CfgData(muxLocation.high - muxLocation.low + 1, native.constSelect),
                     instanceId + "." + templateId
                 );
-                const CfgDataLoc delayLocation = node->configInfo(native.delayId);
-                claim(
-                    claims,
-                    runtime.nodeId,
-                    delayLocation.low,
-                    CfgData(delayLocation.high - delayLocation.low + 1, 0),
-                    instanceId + "." + templateId
-                );
+                const auto delayLocation = node->configInfo().find(native.delayId);
+                if (delayLocation != node->configInfo().end()) {
+                    claim(
+                        claims,
+                        runtime.nodeId,
+                        delayLocation->second.low,
+                        CfgData(delayLocation->second.high - delayLocation->second.low + 1, 0),
+                        instanceId + "." + templateId
+                    );
+                } else if (static_cast<GPENode*>(node)->maxDelay() != 0) {
+                    throw FabricError(instanceId + "." + templateId + " has no native delay field");
+                }
                 const CfgDataLoc constantLocation = node->configInfo(native.constId);
                 claim(
                     claims,
@@ -1036,14 +1045,23 @@ std::vector<CfgDataPacket> TramDesign::lowerMapping(const json& mapping) const {
                 CfgData(muxLocation.high - muxLocation.low + 1, runtime.muxSelect),
                 instanceId + "." + templateId
             );
-            const CfgDataLoc delayLocation = node->configInfo(runtime.delayId);
-            claim(
-                claims,
-                runtime.nodeId,
-                delayLocation.low,
-                CfgData(delayLocation.high - delayLocation.low + 1, runtime.delay),
-                instanceId + "." + templateId
-            );
+            const auto delayLocation = node->configInfo().find(runtime.delayId);
+            if (delayLocation != node->configInfo().end()) {
+                claim(
+                    claims,
+                    runtime.nodeId,
+                    delayLocation->second.low,
+                    CfgData(
+                        delayLocation->second.high - delayLocation->second.low + 1,
+                        runtime.delay
+                    ),
+                    instanceId + "." + templateId
+                );
+            } else if (
+                runtime.delay != 0 || static_cast<GPENode*>(node)->maxDelay() != 0
+            ) {
+                throw FabricError(instanceId + "." + templateId + " has no native delay field");
+            }
             auto previous = operandArrivals[runtime.nodeId].find(runtime.operand);
             const int arrival = time + runtime.delay;
             if (previous != operandArrivals[runtime.nodeId].end() && previous->second != arrival) {

@@ -4,16 +4,9 @@
 
 std::map<std::string, OpInfo> Operations::_OpInfoMap;
 
-Operations::Operations(const std::string& filename)
+Operations::Operations(const json& ops_info)
 {
-    std::ifstream ifs(filename);
-    if(!ifs){
-        std::cout << "cannot open OpInfo file: " << filename << std::endl;
-        exit(1);
-    } 
-    json ops_info;
-    ifs >> ops_info;
-    for(auto& elem : ops_info["Operations"]){
+    for(const auto& elem : ops_info.at("Operations")){
         std::string name = elem["name"].get<std::string>();
         OpInfo op_info;
         op_info.OPC = elem["OPC"].get<int>();
