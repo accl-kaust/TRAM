@@ -133,7 +133,7 @@ DFG* DFGIR::parseDFGDot(std::string filename){
     std::stringstream edge_stream;
     while (getline(ifs, line))
     {
-        remove(line.begin(), line.end(), ' ');
+        line.erase(std::remove(line.begin(), line.end(), ' '), line.end());
         if(line.empty() || line.substr(0, 2) == "//"){
             continue;
         }
@@ -171,7 +171,7 @@ DFG* DFGIR::parseDFGDot(std::string filename){
     ifs.seekg(0);
     while (getline(ifs, line))
     {
-        remove(line.begin(), line.end(), ' ');
+        line.erase(std::remove(line.begin(), line.end(), ' '), line.end());
         if(line.empty() || line.substr(0, 2) == "//"){
             continue;
         }

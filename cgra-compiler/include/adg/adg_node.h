@@ -2,6 +2,7 @@
 #define __ADG_NODE_H__
 
 #include <iostream>
+#include <cstdint>
 #include <map>
 #include <vector>
 #include <set>
@@ -42,8 +43,8 @@ private:
 protected:
     void printData();
 public:
-    ADGNode(){}
-    ADGNode(int id){ _id = id; }
+    ADGNode() : _subADG(nullptr) {}
+    ADGNode(int id) : _id(id), _subADG(nullptr) {}
     ~ADGNode(){} // cannot delete _subADG here because of pre-declare class; 
     int id(){ return _id; }
     std::string type(){ return _type; }

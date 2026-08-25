@@ -48,6 +48,19 @@ public:
     std::map<int, CfgData> getGpeCfgData(GPENode* node);
     // get config data for GIB and IOB, return<LSB-location, CfgData>
     std::map<int, CfgData> getGibIobCfgData(ADGNode* node);
+    // Pack target-owned native field claims using the existing block/address ABI.
+    static void packNodeCfgData(
+        ADG* adg,
+        ADGNode* node,
+        const std::map<int, CfgData>& cfgMap,
+        std::vector<CfgDataPacket>& cfg
+    );
+    // Dump an already packed native configuration stream.
+    static void dumpCfgData(
+        ADG* adg,
+        const std::vector<CfgDataPacket>& cfg,
+        std::ostream& os
+    );
     // get config data for ADG node
     void getNodeCfgData(ADGNode* node, std::vector<CfgDataPacket>& cfg);
     // get config data for ADG
